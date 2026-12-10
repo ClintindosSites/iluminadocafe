@@ -2,7 +2,12 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ConsumptionMethod, OrderPaymentMethod } from "@prisma/client";
-import { CheckCircle2Icon, Loader2Icon, TruckIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  Loader2Icon,
+  MessageCircleIcon,
+  TruckIcon,
+} from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useContext, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -51,6 +56,7 @@ const formSchema = z.object({
     .refine((value) => /^[1-9]{2}9\d{8}$/.test(value.replace(/\D/g, "")), {
       message: "Informe um WhatsApp válido com DDD.",
     }),
+  customerWhatsappOptIn: z.boolean(),
 
   cpf: z
     .string()
@@ -230,6 +236,7 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
     defaultValues: {
       name: "",
       phone: "",
+      customerWhatsappOptIn: false,
       cpf: "",
       observations: "",
 
@@ -529,6 +536,8 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
 
           customerPhone: data.phone.replace(/\D/g, ""),
 
+          customerWhatsappOptIn: data.customerWhatsappOptIn,
+
           customerCpf: data.cpf ? removeCpfPunctuation(data.cpf) : null,
 
           observations: data.observations,
@@ -626,7 +635,7 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
   // Campos de texto reutilizáveis.
 
   function renderTextField(
-    name: keyof FormSchema,
+    name: Exclude<keyof FormSchema, "customerWhatsappOptIn">,
     label: string,
     placeholder: string,
     maxLength: number,
@@ -740,6 +749,65 @@ const FinishOrderDialog = ({ open, onOpenChange }: FinishOrderDialogProps) => {
                         <p className="text-xs text-muted-foreground">
                           Utilizaremos este número para entrar em contato sobre
                           seu pedido.
+                        </p>
+
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  {/* Autorização para notificações pelo WhatsApp */}
+
+                  <FormField
+                    control={form.control}
+                    name="customerWhatsappOptIn"
+                    render={({ field }) => (
+                      <FormItem className="space-y-3 rounded-xl border border-green-200 bg-green-50 p-4">
+                        <div className="flex items-center gap-2">
+                          <MessageCircleIcon className="h-5 w-5 shrink-0 text-green-700" />
+
+                          <h4 className="text-sm font-semibold text-green-800">
+                            Acompanhe também pelo WhatsApp
+                          </h4>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          <FormControl>
+                            <input
+                              type="checkbox"
+                              name={field.name}
+                              ref={field.ref}
+                              checked={field.value}
+                              onBlur={field.onBlur}
+                              onChange={(event) =>
+                                field.onChange(event.target.checked)
+                              }
+                              disabled={fieldsLocked}
+                              className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded accent-green-700"
+                            />
+                          </FormControl>
+
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <FormLabel className="cursor-pointer text-sm leading-relaxed text-green-900">
+                              Desejo receber atualizações do meu pedido pelo
+                              WhatsApp.
+                            </FormLabel>
+
+                            <p className="text-xs leading-relaxed text-green-700">
+                              {isDelivery
+                                ? "Avisaremos quando seu pedido for aceito e quando sair para entrega."
+                                : "Avisaremos quando seu pedido for aceito e quando estiver pronto para retirada."}
+
+                              {
+                                " Caso seja cancelado, você também será avisado."
+                              }
+                            </p>
+                          </div>
+                        </div>
+
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          Opcional. Você poderá acompanhar seu pedido pelo
+                          aplicativo normalmente, mesmo sem ativar esta opção.
                         </p>
 
                         <FormMessage />

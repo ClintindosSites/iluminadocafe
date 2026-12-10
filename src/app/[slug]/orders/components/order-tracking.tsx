@@ -27,6 +27,9 @@ interface TrackingOrder {
   createdAt: string;
   updatedAt: string;
 
+  canceledAt: string | null;
+  cancelReason: string | null;
+
   restaurant: {
     name: string;
     slug: string;
@@ -75,7 +78,16 @@ function getStatusInformation(order: TrackingOrder) {
     case "PAYMENT_CONFIRMED":
       return {
         title: "Pagamento confirmado!",
-        description: "Aguarde o restaurante iniciar a preparação.",
+        description: "Aguarde o restaurante aceitar seu pedido.",
+        icon: CheckCircle2,
+        color: "text-green-600",
+      };
+
+    case "ACCEPTED":
+      return {
+        title: "Seu pedido foi aceito!",
+        description:
+          "O restaurante confirmou seu pedido. Em breve iniciaremos a preparação.",
         icon: CheckCircle2,
         color: "text-green-600",
       };
@@ -88,13 +100,42 @@ function getStatusInformation(order: TrackingOrder) {
         color: "text-amber-600",
       };
 
+    case "OUT_FOR_DELIVERY":
+      return {
+        title: "Seu pedido saiu para entrega!",
+        description: "Seu pedido está a caminho do endereço informado.",
+        icon: Truck,
+        color: "text-blue-600",
+      };
+
+    case "READY_FOR_PICKUP":
+      return {
+        title: "Seu pedido está pronto!",
+        description: "Você já pode retirar seu pedido no restaurante.",
+        icon: ShoppingBag,
+        color: "text-green-600",
+      };
+
     case "FINISHED":
       return {
-        title: "Pedido finalizado!",
-        description:
-          "O restaurante finalizou seu pedido. Obrigado pela preferência!",
+        title:
+          order.consumptionMethod === "DELIVERY"
+            ? "Pedido entregue!"
+            : order.consumptionMethod === "TAKEAWAY"
+              ? "Pedido retirado!"
+              : "Pedido finalizado!",
+        description: "Obrigado pela preferência! Esperamos você novamente.",
         icon: CheckCircle2,
         color: "text-green-600",
+      };
+
+    case "CANCELED":
+      return {
+        title: "Seu pedido foi cancelado",
+        description:
+          "O restaurante cancelou seu pedido. Pedimos desculpas pelo transtorno.",
+        icon: XCircle,
+        color: "text-red-600",
       };
 
     case "PAYMENT_FAILED":
@@ -115,7 +156,6 @@ function getStatusInformation(order: TrackingOrder) {
       };
   }
 }
-
 function getPaymentLabel(order: TrackingOrder) {
   if (order.paymentMethod === "CASH_ON_DELIVERY") {
     return order.consumptionMethod === "DELIVERY"
@@ -295,24 +335,65 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
 
   const isDelivery = order.consumptionMethod === "DELIVERY";
 
-  const failed = order.status === "PAYMENT_FAILED";
+  const isCanceled = order.status === "CANCELED";
 
-  const currentStep =
-    order.status === "FINISHED"
-      ? 3
-      : order.status === "IN_PREPARATION"
-        ? 2
-        : order.status === "PAYMENT_CONFIRMED"
-          ? 1
-          : 0;
+  const failed = order.status === "PAYMENT_FAILED" || isCanceled;
 
   const steps = [
-    "Pedido registrado",
-    isCash ? "Pedido aceito" : "Pagamento confirmado",
-    "Em preparação",
-    "Finalizado",
+    {
+      status: "PENDING",
+      label: "Pedido registrado",
+    },
+
+    ...(!isCash
+      ? [
+          {
+            status: "PAYMENT_CONFIRMED",
+            label: "Pagamento confirmado",
+          },
+        ]
+      : []),
+
+    {
+      status: "ACCEPTED",
+      label: "Pedido aceito",
+    },
+
+    {
+      status: "IN_PREPARATION",
+      label: "Em preparação",
+    },
+
+    ...(isDelivery
+      ? [
+          {
+            status: "OUT_FOR_DELIVERY",
+            label: "Saiu para entrega",
+          },
+        ]
+      : order.consumptionMethod === "TAKEAWAY"
+        ? [
+            {
+              status: "READY_FOR_PICKUP",
+              label: "Pronto para retirada",
+            },
+          ]
+        : []),
+
+    {
+      status: "FINISHED",
+      label: isDelivery
+        ? "Pedido entregue"
+        : order.consumptionMethod === "TAKEAWAY"
+          ? "Pedido retirado"
+          : "Pedido finalizado",
+    },
   ];
 
+  const currentStep = Math.max(
+    0,
+    steps.findIndex((step) => step.status === order.status),
+  );
   const subtotal =
     order.orderProducts.reduce(
       (sum, item) => sum + Math.round(item.price * 100) * item.quantity,
@@ -348,6 +429,37 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
           </p>
         </section>
 
+        {isCanceled && (
+          <section
+            role="status"
+            className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-5 shadow-sm"
+          >
+            <div className="flex items-center gap-2 text-red-800">
+              <XCircle className="h-5 w-5 shrink-0" />
+
+              <h3 className="font-semibold">Motivo do cancelamento</h3>
+            </div>
+
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-red-800">
+              {order.cancelReason?.trim() ||
+                "O restaurante não informou o motivo do cancelamento."}
+            </p>
+
+            {order.canceledAt && (
+              <p className="border-t border-red-200 pt-3 text-xs text-red-700">
+                Cancelado em:{" "}
+                {new Date(order.canceledAt).toLocaleString("pt-BR", {
+                  timeZone: "America/Sao_Paulo",
+                })}
+              </p>
+            )}
+
+            <p className="text-xs leading-relaxed text-red-700">
+              Em caso de dúvidas, entre em contato com o restaurante.
+            </p>
+          </section>
+        )}
+
         {error && (
           <p
             role="alert"
@@ -374,12 +486,14 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
             <div className="space-y-5">
               {steps.map((step, index) => {
                 const completed =
-                  index < currentStep || (currentStep === 3 && index === 3);
+                  index < currentStep ||
+                  (order.status === "FINISHED" && index === currentStep);
 
-                const current = index === currentStep && currentStep !== 3;
+                const current =
+                  index === currentStep && order.status !== "FINISHED";
 
                 return (
-                  <div key={step} className="flex items-center gap-3">
+                  <div key={step.status} className="flex items-center gap-3">
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
                         completed
@@ -403,7 +517,7 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
                         completed || current ? "text-gray-800" : "text-gray-400"
                       }`}
                     >
-                      {step}
+                      {step.label}
                     </span>
                   </div>
                 );
@@ -411,7 +525,6 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
             </div>
           </section>
         )}
-
         <section className="space-y-4 rounded-2xl border bg-white p-5 shadow-sm">
           <h3 className="font-bold text-gray-900">Resumo do pedido</h3>
 
@@ -476,9 +589,15 @@ export default function OrderTracking({ slug, token }: OrderTrackingProps) {
             Pagamento escolhido: {getPaymentLabel(order)}
           </p>
 
-          {isCash && (
+          {isCash && !isCanceled && (
             <p className="text-xs text-amber-700">
               Pagamento presencial, sem confirmação financeira automática.
+            </p>
+          )}
+
+          {isCash && isCanceled && (
+            <p className="rounded-lg bg-red-50 p-3 text-xs font-medium text-red-700">
+              Pedido cancelado. Não realize o pagamento deste pedido.
             </p>
           )}
         </section>

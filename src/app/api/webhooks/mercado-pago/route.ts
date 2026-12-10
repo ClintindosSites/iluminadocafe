@@ -3,7 +3,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/prisma";
-import { sendOrderNotification } from "@/lib/whatsapp";
 
 export const runtime = "nodejs";
 
@@ -187,63 +186,16 @@ export async function POST(request: Request) {
     }
 
     if (payment.status === "approved") {
-      // A atualização condicional evita confirmar duas vezes.
-      const updated = await db.order.updateMany({
+      await db.order.updateMany({
         where: {
           id: order.id,
           status: "PENDING",
         },
+
         data: {
           status: "PAYMENT_CONFIRMED",
         },
       });
-
-      if (updated.count === 1) {
-        if (!order.restaurant.whatsappPhone) {
-          await db.order.update({
-            where: { id: order.id },
-            data: {
-              whatsappNotificationError:
-                "WhatsApp do restaurante não configurado.",
-            },
-          });
-
-          return NextResponse.json({
-            received: true,
-            paymentConfirmed: true,
-            whatsappSent: false,
-          });
-        }
-
-        try {
-          await sendOrderNotification({
-            order,
-            restaurantPhone: order.restaurant.whatsappPhone,
-          });
-
-          await db.order.update({
-            where: { id: order.id },
-            data: {
-              whatsappNotifiedAt: new Date(),
-              whatsappNotificationError: null,
-            },
-          });
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Erro desconhecido no WhatsApp.";
-
-          await db.order.update({
-            where: { id: order.id },
-            data: {
-              whatsappNotificationError: message.slice(0, 1000),
-            },
-          });
-
-          console.error(`Falha ao notificar pedido ${order.id}:`, error);
-        }
-      }
     } else if (
       ["rejected", "cancelled", "refunded", "charged_back"].includes(
         payment.status,
@@ -254,6 +206,7 @@ export async function POST(request: Request) {
           id: order.id,
           status: "PENDING",
         },
+
         data: {
           status: "PAYMENT_FAILED",
         },
@@ -268,7 +221,9 @@ export async function POST(request: Request) {
     console.error("Erro no webhook Mercado Pago:", error);
 
     return NextResponse.json(
-      { error: "Erro ao processar notificação." },
+      {
+        error: "Erro ao processar notificação.",
+      },
       { status: 500 },
     );
   }

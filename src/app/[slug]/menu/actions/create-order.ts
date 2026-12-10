@@ -22,6 +22,7 @@ interface CreateOrderInput {
   customerName: string;
   customerCpf?: string | null;
   customerPhone: string;
+  customerWhatsappOptIn?: boolean;
   observations?: string;
 
   deliveryAddress?: DeliveryAddress;
@@ -46,6 +47,8 @@ export const createOrder = async (input: CreateOrderInput) => {
     : null;
 
   const phone = input.customerPhone.replace(/\D/g, "");
+
+  const customerWhatsappOptIn = input.customerWhatsappOptIn === true;
 
   const observations = input.observations?.trim() || null;
 
@@ -287,6 +290,10 @@ export const createOrder = async (input: CreateOrderInput) => {
       customerName: name,
       customerCpf: cpf,
       customerPhone: `55${phone}`,
+
+      customerWhatsappOptIn,
+
+      customerWhatsappOptInAt: customerWhatsappOptIn ? new Date() : null,
 
       observations,
 

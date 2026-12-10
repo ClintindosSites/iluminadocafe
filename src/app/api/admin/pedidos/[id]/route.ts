@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 
 import { authorizeAdmin, validateRequestOrigin } from "@/lib/admin-api";
 import { db } from "@/lib/prisma";
+import {
+  enqueueWhatsappNotification,
+  processWhatsappNotification,
+} from "@/lib/whatsapp-notifications";
 
 export const runtime = "nodejs";
 
@@ -172,12 +176,54 @@ export async function PATCH(request: Request, context: RouteContext) {
         );
     }
 
-    const updated = await db.order.updateMany({
-      where,
-      data,
+    const result = await db.$transaction(async (tx) => {
+      const updated = await tx.order.updateMany({
+        where,
+        data,
+      });
+
+      if (updated.count === 0) {
+        return null;
+      }
+
+      const order = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          restaurantId: restaurant.id,
+        },
+
+        select: {
+          id: true,
+          status: true,
+          updatedAt: true,
+
+          acceptedAt: true,
+          preparationAt: true,
+          outForDeliveryAt: true,
+          readyForPickupAt: true,
+          finishedAt: true,
+          canceledAt: true,
+          cancelReason: true,
+        },
+      });
+
+      if (!order) {
+        throw new Error("Pedido não encontrado após atualização.");
+      }
+
+      const notificationId = await enqueueWhatsappNotification(
+        tx,
+        order.id,
+        order.status,
+      );
+
+      return {
+        order,
+        notificationId,
+      };
     });
 
-    if (updated.count === 0) {
+    if (!result) {
       return NextResponse.json(
         {
           error: "Pedido não encontrado ou alteração de status não permitida.",
@@ -186,30 +232,30 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const order = await db.order.findFirst({
-      where: {
-        id: orderId,
-        restaurantId: restaurant.id,
-      },
+    let whatsappStatus = "NOT_REQUIRED";
 
-      select: {
-        id: true,
-        status: true,
-        updatedAt: true,
+    if (result.notificationId) {
+      whatsappStatus = "PENDING";
 
-        acceptedAt: true,
-        preparationAt: true,
-        outForDeliveryAt: true,
-        readyForPickupAt: true,
-        finishedAt: true,
-        canceledAt: true,
-        cancelReason: true,
-      },
-    });
+      try {
+        const notification = await processWhatsappNotification(
+          result.notificationId,
+        );
+
+        whatsappStatus = notification.status;
+      } catch {
+        whatsappStatus = "PROCESSING_ERROR";
+
+        console.error(`Falha ao processar WhatsApp do pedido ${orderId}.`);
+      }
+    }
 
     return NextResponse.json({
       message: "Pedido atualizado com sucesso!",
-      order,
+
+      order: result.order,
+
+      whatsappStatus,
     });
   } catch (error) {
     console.error("Erro ao atualizar pedido:", error);

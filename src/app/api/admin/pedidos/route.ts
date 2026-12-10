@@ -70,8 +70,24 @@ export async function GET() {
         customerWhatsappOptIn: true,
         customerWhatsappOptInAt: true,
 
-        whatsappNotifiedAt: true,
-        whatsappNotificationError: true,
+        whatsappNotifications: {
+          select: {
+            id: true,
+            event: true,
+            status: true,
+            attempts: true,
+            lastError: true,
+            lastAttemptAt: true,
+            sentAt: true,
+            deliveredAt: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
 
         orderProducts: {
           select: {
@@ -95,7 +111,10 @@ export async function GET() {
     });
 
     return NextResponse.json(
-      { orders },
+      {
+        orders,
+        whatsappEnabled: process.env.WHATSAPP_ENABLED === "true",
+      },
       {
         headers: {
           "Cache-Control": "private, no-store",

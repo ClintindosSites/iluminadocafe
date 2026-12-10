@@ -123,6 +123,7 @@ model Order {
   // Notificações do restaurante
   whatsappNotifiedAt        DateTime?
   whatsappNotificationError String?
+  whatsappNotifications     WhatsappNotification[]
 
   // Autorização para notificações do cliente
   customerWhatsappOptIn   Boolean   @default(false)
@@ -212,6 +213,50 @@ enum OrderStatus {
   OUT_FOR_DELIVERY
   READY_FOR_PICKUP
   CANCELED
+}
+
+model WhatsappNotification {
+  id String @id @default(uuid())
+
+  orderId Int
+
+  event  WhatsappNotificationEvent
+  status WhatsappNotificationStatus @default(PENDING)
+
+  recipientPhone String
+
+  providerMessageId String? @unique
+
+  attempts  Int     @default(0)
+  lastError String?
+
+  lastAttemptAt DateTime?
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, event])
+  @@index([status, createdAt])
+}
+
+enum WhatsappNotificationEvent {
+  ORDER_ACCEPTED
+  ORDER_OUT_FOR_DELIVERY
+  ORDER_READY_FOR_PICKUP
+  ORDER_CANCELED
+}
+
+enum WhatsappNotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  FAILED
+  UNKNOWN
 }
 
 enum ConsumptionMethod {

@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import WhatsappNotifications, {
+  type WhatsappNotification,
+} from "@/components/admin/WhatsappNotifications";
+
 interface Order {
   id: number;
   total: number;
@@ -60,8 +64,7 @@ interface Order {
   customerWhatsappOptIn: boolean;
   customerWhatsappOptInAt: string | null;
 
-  whatsappNotifiedAt: string | null;
-  whatsappNotificationError: string | null;
+  whatsappNotifications: WhatsappNotification[];
 
   orderProducts: {
     id: string;
@@ -206,7 +209,7 @@ export default function PedidosPage() {
   const [updating, setUpdating] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
-
+  const [whatsappEnabled, setWhatsappEnabled] = useState(false);
   const requestVersion = useRef(0);
 
   const loadOrders = useCallback(async () => {
@@ -226,6 +229,9 @@ export default function PedidosPage() {
       if (version !== requestVersion.current) return;
 
       setOrders(data.orders);
+
+      setWhatsappEnabled(data.whatsappEnabled === true);
+
       setError("");
     } catch (err) {
       if (version !== requestVersion.current) return;
@@ -239,13 +245,15 @@ export default function PedidosPage() {
   }, []);
 
   useEffect(() => {
+    const versionRef = requestVersion;
+
     loadOrders();
 
     const interval = setInterval(loadOrders, 15000);
 
     return () => {
       clearInterval(interval);
-      requestVersion.current++;
+      versionRef.current++;
     };
   }, [loadOrders]);
 
@@ -283,6 +291,53 @@ export default function PedidosPage() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Erro inesperado.");
     } finally {
+      setUpdating(null);
+    }
+  }
+  async function retryWhatsappNotification(
+    orderId: number,
+    notificationId: string,
+  ) {
+    if (updating !== null || !whatsappEnabled) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Deseja processar esta notificação do pedido #${orderId}?`,
+    );
+
+    if (!confirmed) return;
+
+    setUpdating(orderId);
+    setActionError("");
+
+    try {
+      const response = await fetch(`/api/admin/pedidos/${orderId}/whatsapp`, {
+        method: "POST",
+
+        headers: {
+          "Content-Type": "application/json",
+        },
+
+        body: JSON.stringify({
+          notificationId,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível enviar a notificação.");
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao enviar notificação.",
+      );
+    } finally {
+      await loadOrders();
+
       setUpdating(null);
     }
   }
@@ -854,6 +909,20 @@ export default function PedidosPage() {
                     ) : null,
                   )}
                 </div>
+
+                {/* Notificações pelo WhatsApp */}
+
+                <WhatsappNotifications
+                  orderId={order.id}
+                  orderStatus={order.status}
+                  authorized={order.customerWhatsappOptIn}
+                  authorizedAt={order.customerWhatsappOptInAt}
+                  enabled={whatsappEnabled}
+                  notifications={order.whatsappNotifications ?? []}
+                  busy={updating !== null}
+                  onRetry={retryWhatsappNotification}
+                />
+
                 {/* Ações */}
                 <div className="mt-5 space-y-3">
                   {canAccept && (

@@ -50,6 +50,9 @@ export async function GET(_request: Request, context: RouteContext) {
         createdAt: true,
         updatedAt: true,
 
+        canceledAt: true,
+        cancelReason: true,
+
         restaurant: {
           select: {
             name: true,
