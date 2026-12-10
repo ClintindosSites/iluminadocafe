@@ -3,8 +3,11 @@ import { NextResponse } from "next/server";
 import { authorizeAdmin } from "@/lib/admin-api";
 import { db } from "@/lib/prisma";
 
+export const runtime = "nodejs";
+
 export async function GET() {
   const unauthorized = await authorizeAdmin();
+
   if (unauthorized) return unauthorized;
 
   try {
@@ -23,9 +26,59 @@ export async function GET() {
       where: {
         restaurantId: restaurant.id,
       },
-      include: {
+
+      select: {
+        id: true,
+        total: true,
+        status: true,
+
+        customerName: true,
+        customerCpf: true,
+        customerPhone: true,
+
+        consumptionMethod: true,
+        paymentMethod: true,
+
+        deliveryAddress: true,
+        deliveryZipCode: true,
+        deliveryStreet: true,
+        deliveryNumber: true,
+        deliveryNeighborhood: true,
+        deliveryCity: true,
+        deliveryState: true,
+        deliveryComplement: true,
+        deliveryReference: true,
+
+        deliveryDistanceKm: true,
+        deliveryFee: true,
+        deliveryPricingMethod: true,
+
+        observations: true,
+        scheduledAt: true,
+
+        createdAt: true,
+        updatedAt: true,
+
+        acceptedAt: true,
+        preparationAt: true,
+        outForDeliveryAt: true,
+        readyForPickupAt: true,
+        finishedAt: true,
+        canceledAt: true,
+        cancelReason: true,
+
+        customerWhatsappOptIn: true,
+        customerWhatsappOptInAt: true,
+
+        whatsappNotifiedAt: true,
+        whatsappNotificationError: true,
+
         orderProducts: {
-          include: {
+          select: {
+            id: true,
+            quantity: true,
+            price: true,
+
             product: {
               select: {
                 name: true,
@@ -35,12 +88,20 @@ export async function GET() {
           },
         },
       },
+
       orderBy: {
         createdAt: "desc",
       },
     });
 
-    return NextResponse.json({ orders });
+    return NextResponse.json(
+      { orders },
+      {
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
+      },
+    );
   } catch (error) {
     console.error("Erro ao listar pedidos:", error);
 

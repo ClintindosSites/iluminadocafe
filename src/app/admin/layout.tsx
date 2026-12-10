@@ -13,14 +13,16 @@ export default async function AdminLayout({
 
   return (
     <div className="min-h-screen bg-[#f7f7fa] text-gray-900">
-      <div className="flex min-h-screen">
+      <div className="flex min-h-screen min-w-0 flex-col lg:flex-row">
         <AdminSidebar />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex w-full min-w-0 flex-1 flex-col">
           <AdminHeader />
 
-          <main className="flex-1 p-5 md:p-8">
-            <div className="mx-auto w-full max-w-[1400px]">{children}</div>
+          <main className="w-full min-w-0 flex-1 p-3 sm:p-5 md:p-6 xl:p-8">
+            <div className="mx-auto w-full min-w-0 max-w-[1400px]">
+              {children}
+            </div>
           </main>
         </div>
       </div>

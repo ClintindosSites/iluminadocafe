@@ -1,65 +1,136 @@
+import { DeliveryPricingMethod } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { authorizeAdmin, validateRequestOrigin } from "@/lib/admin-api";
+import { normalizeLocation } from "@/lib/delivery/normalize";
 import { db } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-function validateRanges(
-  ranges: Array<{
-    minDistanceKm: number;
-    maxDistanceKm: number;
-    fee: number;
-  }>,
-  maxDistanceKm: number,
-) {
-  if (!Array.isArray(ranges) || ranges.length === 0) {
-    throw new Error("Cadastre pelo menos uma faixa de entrega.");
+const rangeSchema = z.object({
+  minDistanceKm: z.number().finite().min(0).max(100),
+  maxDistanceKm: z.number().finite().positive().max(100),
+  fee: z.number().finite().min(0).max(10000),
+});
+
+const areaSchema = z.object({
+  neighborhood: z.string().trim().min(1).max(150),
+  city: z.string().trim().min(1).max(150),
+
+  state: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/,
+      "Estado inválido.",
+    ),
+
+  estimatedDistanceKm: z.number().finite().min(0).max(100),
+  fee: z.number().finite().min(0).max(10000),
+  isActive: z.boolean(),
+});
+
+const settingsSchema = z.object({
+  deliveryEnabled: z.boolean(),
+
+  deliveryAddress: z.string().trim().min(1).max(300),
+
+  deliveryMaxDistanceKm: z.number().finite().positive().max(100),
+
+  deliveryPricingMethod: z.nativeEnum(DeliveryPricingMethod),
+
+  deliveryFixedFee: z.number().finite().min(0).max(10000),
+
+  ranges: z.array(rangeSchema).max(30),
+
+  areas: z.array(areaSchema).max(500),
+});
+
+type DeliverySettings = z.infer<typeof settingsSchema>;
+
+const restaurantInclude = {
+  deliveryFeeRanges: {
+    orderBy: {
+      minDistanceKm: "asc" as const,
+    },
+  },
+
+  deliveryAreas: {
+    orderBy: [{ city: "asc" as const }, { neighborhood: "asc" as const }],
+  },
+};
+
+function validateSettings(settings: DeliverySettings) {
+  const ranges = [...settings.ranges].sort(
+    (a, b) => a.minDistanceKm - b.minDistanceKm,
+  );
+
+  for (const range of ranges) {
+    if (range.maxDistanceKm <= range.minDistanceKm) {
+      return "A distância final deve ser maior que a inicial.";
+    }
   }
 
-  const sorted = [...ranges].sort((a, b) => a.minDistanceKm - b.minDistanceKm);
-
-  if (sorted.length > 30) {
-    throw new Error("Máximo de 30 faixas permitido.");
-  }
-
-  if (sorted[0].minDistanceKm !== 0) {
-    throw new Error("A primeira faixa deve começar em 0 km.");
-  }
-
-  for (let i = 0; i < sorted.length; i++) {
-    const range = sorted[i];
-
-    if (
-      !Number.isFinite(range.minDistanceKm) ||
-      !Number.isFinite(range.maxDistanceKm) ||
-      !Number.isFinite(range.fee) ||
-      range.minDistanceKm < 0 ||
-      range.maxDistanceKm <= range.minDistanceKm ||
-      range.fee < 0 ||
-      range.fee > 10000
-    ) {
-      throw new Error("Uma das faixas possui valores inválidos.");
+  if (settings.deliveryPricingMethod === DeliveryPricingMethod.BY_DISTANCE) {
+    if (!ranges.length) {
+      return "Cadastre pelo menos uma faixa de entrega.";
     }
 
-    if (i > 0) {
-      const previous = sorted[i - 1];
+    if (ranges[0].minDistanceKm !== 0) {
+      return "A primeira faixa deve começar em 0 km.";
+    }
 
-      if (Math.abs(previous.maxDistanceKm - range.minDistanceKm) > 0.001) {
-        throw new Error("As faixas não podem ter intervalos ou sobreposições.");
+    for (let i = 1; i < ranges.length; i++) {
+      if (ranges[i - 1].maxDistanceKm !== ranges[i].minDistanceKm) {
+        return "As faixas não podem ter intervalos ou sobreposições.";
       }
     }
+
+    if (
+      ranges[ranges.length - 1].maxDistanceKm !== settings.deliveryMaxDistanceKm
+    ) {
+      return "A última faixa deve terminar no limite máximo de entrega.";
+    }
+
+    if (settings.deliveryEnabled && !process.env.GOOGLE_MAPS_API_KEY?.trim()) {
+      return "Configure a Google Routes API antes de ativar a cobrança por distância.";
+    }
+  }
+
+  const areaKeys = new Set<string>();
+
+  for (const area of settings.areas) {
+    const key = JSON.stringify([
+      normalizeLocation(area.neighborhood),
+      normalizeLocation(area.city),
+      area.state,
+    ]);
+
+    if (areaKeys.has(key)) {
+      return `A região ${area.neighborhood}, ${area.city} - ${area.state} está duplicada.`;
+    }
+
+    areaKeys.add(key);
   }
 
   if (
-    Math.abs(sorted[sorted.length - 1].maxDistanceKm - maxDistanceKm) > 0.001
+    settings.deliveryEnabled &&
+    settings.deliveryPricingMethod !== DeliveryPricingMethod.BY_DISTANCE
   ) {
-    throw new Error(
-      "A última faixa deve terminar no limite máximo de entrega.",
+    const hasAvailableArea = settings.areas.some(
+      (area) =>
+        area.isActive &&
+        area.estimatedDistanceKm <= settings.deliveryMaxDistanceKm,
     );
+
+    if (!hasAvailableArea) {
+      return "Cadastre pelo menos uma região ativa dentro do limite de entrega.";
+    }
   }
 
-  return sorted;
+  return null;
 }
 
 export async function GET() {
@@ -69,13 +140,7 @@ export async function GET() {
 
   try {
     const restaurant = await db.restaurant.findFirst({
-      include: {
-        deliveryFeeRanges: {
-          orderBy: {
-            minDistanceKm: "asc",
-          },
-        },
-      },
+      include: restaurantInclude,
     });
 
     if (!restaurant) {
@@ -85,14 +150,29 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json({
-      settings: {
-        deliveryEnabled: restaurant.deliveryEnabled,
-        deliveryAddress: restaurant.deliveryAddress,
-        deliveryMaxDistanceKm: restaurant.deliveryMaxDistanceKm,
-        ranges: restaurant.deliveryFeeRanges,
+    return NextResponse.json(
+      {
+        settings: {
+          deliveryEnabled: restaurant.deliveryEnabled,
+          deliveryAddress: restaurant.deliveryAddress,
+          deliveryMaxDistanceKm: restaurant.deliveryMaxDistanceKm,
+
+          deliveryPricingMethod: restaurant.deliveryPricingMethod,
+
+          deliveryFixedFee: restaurant.deliveryFixedFee,
+
+          ranges: restaurant.deliveryFeeRanges,
+          areas: restaurant.deliveryAreas,
+        },
+
+        googleMapsConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
   } catch (error) {
     console.error("Erro ao carregar entregas:", error);
 
@@ -116,40 +196,42 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const body = await request.json();
+    let body: unknown;
 
-    const deliveryEnabled = body.deliveryEnabled;
-    const deliveryAddress = String(body.deliveryAddress ?? "").trim();
-    const maxDistanceKm = Number(body.deliveryMaxDistanceKm);
-
-    if (typeof deliveryEnabled !== "boolean") {
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
-        { error: "Estado do delivery inválido." },
+        { error: "Dados da solicitação inválidos." },
         { status: 400 },
       );
     }
 
-    if (!deliveryAddress || deliveryAddress.length > 300) {
+    const parsed = settingsSchema.safeParse(body);
+
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Informe um endereço de origem válido." },
+        {
+          error: "Confira os campos das configurações de entrega.",
+          details: parsed.error.flatten(),
+        },
         { status: 400 },
       );
     }
 
-    if (
-      !Number.isFinite(maxDistanceKm) ||
-      maxDistanceKm <= 0 ||
-      maxDistanceKm > 100
-    ) {
-      return NextResponse.json(
-        { error: "Limite de entrega inválido." },
-        { status: 400 },
-      );
+    const settings = parsed.data;
+
+    const validationError = validateSettings(settings);
+
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const ranges = validateRanges(body.ranges, maxDistanceKm);
-
-    const restaurant = await db.restaurant.findFirst();
+    const restaurant = await db.restaurant.findFirst({
+      select: {
+        id: true,
+      },
+    });
 
     if (!restaurant) {
       return NextResponse.json(
@@ -160,13 +242,23 @@ export async function PUT(request: Request) {
 
     const updated = await db.$transaction(async (tx) => {
       await tx.restaurant.update({
-        where: { id: restaurant.id },
+        where: {
+          id: restaurant.id,
+        },
+
         data: {
-          deliveryEnabled,
-          deliveryAddress,
-          deliveryMaxDistanceKm: maxDistanceKm,
+          deliveryEnabled: settings.deliveryEnabled,
+          deliveryAddress: settings.deliveryAddress,
+
+          deliveryMaxDistanceKm: settings.deliveryMaxDistanceKm,
+
+          deliveryPricingMethod: settings.deliveryPricingMethod,
+
+          deliveryFixedFee: Math.round(settings.deliveryFixedFee * 100) / 100,
         },
       });
+
+      // Salvar faixas de quilometragem.
 
       await tx.deliveryFeeRange.deleteMany({
         where: {
@@ -174,40 +266,83 @@ export async function PUT(request: Request) {
         },
       });
 
-      await tx.deliveryFeeRange.createMany({
-        data: ranges.map((range) => ({
+      if (settings.ranges.length > 0) {
+        await tx.deliveryFeeRange.createMany({
+          data: settings.ranges.map((range) => ({
+            restaurantId: restaurant.id,
+            minDistanceKm: range.minDistanceKm,
+            maxDistanceKm: range.maxDistanceKm,
+            fee: Math.round(range.fee * 100) / 100,
+          })),
+        });
+      }
+
+      // Salvar regiões de entrega.
+
+      await tx.deliveryArea.deleteMany({
+        where: {
           restaurantId: restaurant.id,
-          minDistanceKm: range.minDistanceKm,
-          maxDistanceKm: range.maxDistanceKm,
-          fee: Math.round(range.fee * 100) / 100,
-        })),
+        },
       });
 
-      return tx.restaurant.findUnique({
-        where: { id: restaurant.id },
-        include: {
-          deliveryFeeRanges: {
-            orderBy: { minDistanceKm: "asc" },
-          },
+      if (settings.areas.length > 0) {
+        await tx.deliveryArea.createMany({
+          data: settings.areas.map((area) => ({
+            restaurantId: restaurant.id,
+
+            neighborhood: area.neighborhood,
+            city: area.city,
+            state: area.state,
+
+            neighborhoodKey: normalizeLocation(area.neighborhood),
+
+            cityKey: normalizeLocation(area.city),
+
+            estimatedDistanceKm: area.estimatedDistanceKm,
+
+            fee: Math.round(area.fee * 100) / 100,
+
+            isActive: area.isActive,
+          })),
+        });
+      }
+
+      return tx.restaurant.findUniqueOrThrow({
+        where: {
+          id: restaurant.id,
         },
+
+        include: restaurantInclude,
       });
     });
 
     return NextResponse.json({
       message: "Configurações de entrega salvas!",
-      settings: updated,
+
+      settings: {
+        deliveryEnabled: updated.deliveryEnabled,
+        deliveryAddress: updated.deliveryAddress,
+
+        deliveryMaxDistanceKm: updated.deliveryMaxDistanceKm,
+
+        deliveryPricingMethod: updated.deliveryPricingMethod,
+
+        deliveryFixedFee: updated.deliveryFixedFee,
+
+        ranges: updated.deliveryFeeRanges,
+        areas: updated.deliveryAreas,
+      },
+
+      googleMapsConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
     });
   } catch (error) {
     console.error("Erro ao salvar entregas:", error);
 
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Não foi possível salvar as configurações.",
+        error: "Não foi possível salvar as configurações.",
       },
-      { status: 400 },
+      { status: 500 },
     );
   }
 }

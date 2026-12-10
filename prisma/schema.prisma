@@ -9,24 +9,36 @@ datasource db {
 }
 
 model Restaurant {
-  id                    String             @id @default(uuid())
-  name                  String
-  slug                  String             @unique
-  description           String
-  avatarImageUrl        String
-  coverImageUrl         String
-  whatsappPhone         String?
-  deliveryEnabled       Boolean            @default(false)
-  deliveryAddress       String             @default("Rua Flor de Alecrim, 98, Pindorama, Belo Horizonte - MG, CEP 30865-350")
-  deliveryMaxDistanceKm Float              @default(7)
-  deliveryFeeRanges     DeliveryFeeRange[]
+  id             String  @id @default(uuid())
+  name           String
+  slug           String  @unique
+  description    String
+  avatarImageUrl String
+  coverImageUrl  String
+  whatsappPhone  String?
+
+  // Configurações de entrega
+  deliveryEnabled       Boolean @default(false)
+  deliveryAddress       String  @default("Rua Flor de Alecrim, 98, Pindorama, Belo Horizonte - MG, CEP 30865-350")
+  deliveryMaxDistanceKm Float   @default(7)
+
+  // Método de cobrança do frete
+  deliveryPricingMethod DeliveryPricingMethod @default(BY_NEIGHBORHOOD)
+  deliveryFixedFee      Float                 @default(5)
+
+  // Regiões e faixas de entrega
+  deliveryFeeRanges DeliveryFeeRange[]
+  deliveryAreas     DeliveryArea[]
 
   // Identificadores das imagens no Cloudinary
   avatarImagePublicId String?
   coverImagePublicId  String?
 
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  // Datas
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relacionamentos
   menuCategories MenuCategory[]
   orders         Order[]
   products       Product[]
@@ -43,7 +55,7 @@ model MenuCategory {
 }
 
 model Product {
-  id             String         @id @default(uuid())
+  id             String   @id @default(uuid())
   name           String
   description    String
   price          Float
@@ -51,61 +63,143 @@ model Product {
   ingredients    String[]
   restaurantId   String
   menuCategoryId String
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
   imagePublicId  String?
-  isAvailable    Boolean        @default(true)
-  orderProducts  OrderProduct[]
-  menuCategory   MenuCategory   @relation(fields: [menuCategoryId], references: [id], onDelete: Cascade)
-  restaurant     Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  isAvailable    Boolean  @default(true)
+
+  orderProducts OrderProduct[]
+
+  menuCategory MenuCategory @relation(fields: [menuCategoryId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 }
 
 model Order {
-  id                        Int                 @id @default(autoincrement())
-  total                     Float
-  status                    OrderStatus
-  consumptionMethod         ConsumptionMethod
-  restaurantId              String
-  createdAt                 DateTime            @default(now())
-  updatedAt                 DateTime            @updatedAt
-  customerCpf               String
-  customerName              String
+  id                Int               @id @default(autoincrement())
+  total             Float
+  status            OrderStatus
+  consumptionMethod ConsumptionMethod
+  restaurantId      String
+
+  // Dados do cliente
+  customerName  String
+  customerCpf   String?
+  customerPhone String?
+
+  // Endereço de entrega
+  deliveryAddress      String?
+  deliveryZipCode      String?
+  deliveryStreet       String?
+  deliveryNumber       String?
+  deliveryNeighborhood String?
+  deliveryCity         String?
+  deliveryState        String?
+  deliveryComplement   String?
+  deliveryReference    String?
+
+  // Informações da entrega
+  deliveryDistanceKm Float?
+  deliveryFee        Float  @default(0)
+
+  // Método utilizado no momento da compra
+  deliveryPricingMethod DeliveryPricingMethod?
+
+  // Informações adicionais
+  observations String?
+  scheduledAt  DateTime?
+
+  // Acompanhamento do pedido
+  acceptedAt       DateTime?
+  preparationAt    DateTime?
+  outForDeliveryAt DateTime?
+  readyForPickupAt DateTime?
+  finishedAt       DateTime?
+  canceledAt       DateTime?
+  cancelReason     String?
+
+  // Acesso individual ao pedido
+  accessToken String @unique @default(uuid())
+
+  // Notificações do restaurante
   whatsappNotifiedAt        DateTime?
   whatsappNotificationError String?
-  mercadoPagoPaymentId      String?             @unique
-  mercadoPagoPreferenceId   String?             @unique
-  paymentMethod             OrderPaymentMethod?
-  restaurant                Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  orderProducts             OrderProduct[]
-  deliveryAddress           String?
-  deliveryDistanceKm        Float?
-  deliveryFee               Float               @default(0)
+
+  // Autorização para notificações do cliente
+  customerWhatsappOptIn   Boolean   @default(false)
+  customerWhatsappOptInAt DateTime?
+
+  // Pagamento
+  mercadoPagoPaymentId    String?             @unique
+  mercadoPagoPreferenceId String?             @unique
+  paymentMethod           OrderPaymentMethod?
+
+  // Datas
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relacionamentos
+  restaurant    Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderProducts OrderProduct[]
 }
 
+// Faixas de cobrança por quilometragem
 model DeliveryFeeRange {
-  id            String   @id @default(uuid())
+  id            String @id @default(uuid())
   restaurantId  String
   minDistanceKm Float
   maxDistanceKm Float
   fee           Float
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
   @@index([restaurantId])
 }
 
+// Regiões de entrega cadastradas pelo restaurante
+model DeliveryArea {
+  id           String @id @default(uuid())
+  restaurantId String
+
+  // Localização
+  neighborhood String
+  city         String
+  state        String @default("MG")
+
+  // Identificação normalizada da região
+  neighborhoodKey String
+  cityKey         String
+
+  // Configurações da entrega
+  estimatedDistanceKm Float
+  fee                 Float   @default(5)
+  isActive            Boolean @default(true)
+
+  // Datas
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relacionamento
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, neighborhoodKey, cityKey, state])
+  @@index([restaurantId, isActive])
+}
+
 model OrderProduct {
-  id        String   @id @default(uuid())
+  id        String @id @default(uuid())
   productId String
   orderId   Int
   quantity  Int
   price     Float
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id])
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
 }
 
 enum OrderStatus {
@@ -114,6 +208,10 @@ enum OrderStatus {
   FINISHED
   PAYMENT_CONFIRMED
   PAYMENT_FAILED
+  ACCEPTED
+  OUT_FOR_DELIVERY
+  READY_FOR_PICKUP
+  CANCELED
 }
 
 enum ConsumptionMethod {
@@ -127,4 +225,10 @@ enum OrderPaymentMethod {
   PIX
   CARD
   CASH_ON_DELIVERY
+}
+
+enum DeliveryPricingMethod {
+  BY_NEIGHBORHOOD
+  FIXED
+  BY_DISTANCE
 }

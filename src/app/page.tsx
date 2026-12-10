@@ -4,7 +4,7 @@ import Link from "next/link";
 const HomePage = () => {
   return (
     <section className="flex h-screen flex-col items-center justify-center bg-red-800 px-20">
-      <h1 className="text-center text-xl font-bold uppercase text-white">
+      <h1 className="text-center text-3xl font-bold uppercase text-white">
         Iluminado café <br /> O sabor que encanta quem experimenta
       </h1>
 

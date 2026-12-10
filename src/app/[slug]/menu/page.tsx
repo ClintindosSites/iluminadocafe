@@ -7,13 +7,14 @@ import RestaurantHeader from "./components/header";
 
 interface RestaurantMenuPageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ consumptionMethod: string }>;
+
+  searchParams: Promise<{
+    consumptionMethod?: string;
+  }>;
 }
 
-const isConsumptionMethodValid = (consumptionMethod: string) => {
-  return ["DINE_IN", "TAKEAWAY", "SCHEDULE_ORDER"].includes(
-    consumptionMethod.toUpperCase(),
-  );
+const isConsumptionMethodValid = (consumptionMethod?: string) => {
+  return consumptionMethod === "DELIVERY" || consumptionMethod === "TAKEAWAY";
 };
 
 const RestaurantMenuPage = async ({
@@ -22,12 +23,15 @@ const RestaurantMenuPage = async ({
 }: RestaurantMenuPageProps) => {
   const { slug } = await params;
   const { consumptionMethod } = await searchParams;
+
+  // Valida as modalidades disponíveis.
   if (!isConsumptionMethodValid(consumptionMethod)) {
     return notFound();
   }
 
   const restaurant = await db.restaurant.findUnique({
     where: { slug },
+
     include: {
       menuCategories: {
         include: {
@@ -40,12 +44,20 @@ const RestaurantMenuPage = async ({
       },
     },
   });
+
   if (!restaurant) {
     return notFound();
   }
+
+  // Impede o acesso ao delivery quando estiver desativado.
+  if (consumptionMethod === "DELIVERY" && !restaurant.deliveryEnabled) {
+    return notFound();
+  }
+
   return (
     <div>
-      <RestaurantHeader restaurant={restaurant} />{" "}
+      <RestaurantHeader restaurant={restaurant} />
+
       <RestaurantCategories restaurant={restaurant} />
     </div>
   );

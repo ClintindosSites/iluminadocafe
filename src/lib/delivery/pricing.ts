@@ -1,5 +1,5 @@
 interface DeliveryRange {
-  id: string;
+  id?: string;
   minDistanceKm: number;
   maxDistanceKm: number;
   fee: number;
@@ -20,44 +20,55 @@ export function calculateDeliveryFee(
   if (
     !Number.isFinite(distanceKm) ||
     !Number.isFinite(maxDistanceKm) ||
-    distanceKm <= 0 ||
+    distanceKm < 0 ||
     maxDistanceKm <= 0
   ) {
     throw new Error("Distância inválida.");
   }
 
-  const distance = Math.round(distanceKm * 100) / 100;
+  // Arredondamento apenas para exibição.
+  const displayDistance = Math.round(distanceKm * 100) / 100;
 
-  if (distance > maxDistanceKm) {
+  // Verifica a distância real do trajeto.
+  if (distanceKm > maxDistanceKm) {
     return {
       available: false,
-      distanceKm: distance,
+      distanceKm: displayDistance,
       fee: null,
       message: "Endereço fora da área de entrega.",
     };
   }
 
-  const range =
-    ranges
-      .slice()
-      .sort((a, b) => a.minDistanceKm - b.minDistanceKm)
-      .find((item) => {
-        return distance > item.minDistanceKm && distance <= item.maxDistanceKm;
-      }) ?? ranges.find((item) => distance === item.minDistanceKm);
+  const sortedRanges = [...ranges].sort(
+    (a, b) => a.minDistanceKm - b.minDistanceKm,
+  );
+
+  const range = sortedRanges.find((item) => {
+    const withinMinimum =
+      item.minDistanceKm === 0
+        ? distanceKm >= 0
+        : distanceKm > item.minDistanceKm;
+
+    return withinMinimum && distanceKm <= item.maxDistanceKm;
+  });
 
   if (!range) {
     return {
       available: false,
-      distanceKm: distance,
+      distanceKm: displayDistance,
       fee: null,
       message: "Não existe uma faixa configurada para essa distância.",
     };
   }
 
+  if (!Number.isFinite(range.fee) || range.fee < 0) {
+    throw new Error("Taxa de entrega inválida.");
+  }
+
   return {
     available: true,
-    distanceKm: distance,
-    fee: range.fee,
+    distanceKm: displayDistance,
+    fee: Math.round(range.fee * 100) / 100,
     message: "Entrega disponível!",
   };
 }

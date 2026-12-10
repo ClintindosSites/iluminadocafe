@@ -1,43 +1,44 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
 import { db } from "@/lib/prisma";
 
-import { isValidCpf, removeCpfPunctuation } from "../menu/helpers/cpf";
-import CpfForm from "./components/cpf-form";
 import OrdersList from "./components/orders-list";
 
-interface OrdersPageProps {
-  searchParams: Promise<{ cpf: string }>;
-}
+export const metadata: Metadata = {
+  title: "Meus pedidos",
 
-const OrdersPage = async ({ searchParams }: OrdersPageProps) => {
-  const { cpf } = await searchParams;
-  if (!cpf) {
-    return <CpfForm />;
-  }
-  if (!isValidCpf(cpf)) {
-    return <CpfForm/>
-  }
-const orders = await db.order.findMany({
-  orderBy: {
-    createdAt: "desc"
+  robots: {
+    index: false,
+    follow: false,
   },
-  where: {
-    customerCpf: removeCpfPunctuation(cpf),
-  },
-  include: {
-    restaurant: {
-      select: {
-        name: true,
-        avatarImageUrl: true,
-      },
-    },
-    orderProducts: {
-      include: {
-        product: true
-      }
-    }
-  },
-});
-  return <OrdersList orders={orders}/>
+
+  referrer: "no-referrer",
 };
 
-export default OrdersPage;
+interface OrdersPageProps {
+  params: Promise<{
+    slug: string;
+  }>;
+}
+
+export default async function OrdersPage({ params }: OrdersPageProps) {
+  const { slug } = await params;
+
+  const restaurant = await db.restaurant.findUnique({
+    where: {
+      slug,
+    },
+
+    select: {
+      name: true,
+      slug: true,
+    },
+  });
+
+  if (!restaurant) {
+    notFound();
+  }
+
+  return <OrdersList slug={restaurant.slug} restaurantName={restaurant.name} />;
+}

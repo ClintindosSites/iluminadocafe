@@ -1,6 +1,7 @@
 import type { OrderStatus } from "@prisma/client";
 import {
   ArrowRight,
+  Bike,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -24,28 +25,55 @@ const statusConfig: Record<
     className: "bg-yellow-50 text-yellow-700",
     icon: Clock,
   },
-  IN_PREPARATION: {
-    label: "Em preparação",
-    className: "bg-blue-50 text-blue-700",
-    icon: ChefHat,
-  },
+
   PAYMENT_CONFIRMED: {
     label: "Pagamento confirmado",
     className: "bg-green-50 text-green-700",
     icon: CheckCircle2,
   },
+
+  ACCEPTED: {
+    label: "Pedido aceito",
+    className: "bg-emerald-50 text-emerald-700",
+    icon: CheckCircle2,
+  },
+
+  IN_PREPARATION: {
+    label: "Em preparação",
+    className: "bg-amber-50 text-amber-700",
+    icon: ChefHat,
+  },
+
+  OUT_FOR_DELIVERY: {
+    label: "Saiu para entrega",
+    className: "bg-blue-50 text-blue-700",
+    icon: Bike,
+  },
+
+  READY_FOR_PICKUP: {
+    label: "Pronto para retirada",
+    className: "bg-indigo-50 text-indigo-700",
+    icon: ShoppingBag,
+  },
+
+  FINISHED: {
+    label: "Finalizado",
+    className: "bg-green-100 text-green-800",
+    icon: CheckCircle2,
+  },
+
   PAYMENT_FAILED: {
     label: "Pagamento recusado",
     className: "bg-red-50 text-red-700",
     icon: XCircle,
   },
-  FINISHED: {
-    label: "Finalizado",
-    className: "bg-gray-100 text-gray-700",
-    icon: CheckCircle2,
+
+  CANCELED: {
+    label: "Cancelado",
+    className: "bg-red-100 text-red-800",
+    icon: XCircle,
   },
 };
-
 function formatCurrency(value: number) {
   return value.toLocaleString("pt-BR", {
     style: "currency",
@@ -106,7 +134,14 @@ export default async function AdminDashboard() {
       where: {
         restaurantId: restaurant.id,
         status: {
-          in: ["PAYMENT_CONFIRMED", "IN_PREPARATION", "FINISHED"],
+          in: [
+            "PAYMENT_CONFIRMED",
+            "ACCEPTED",
+            "IN_PREPARATION",
+            "OUT_FOR_DELIVERY",
+            "READY_FOR_PICKUP",
+            "FINISHED",
+          ],
         },
       },
       _sum: {

@@ -11,50 +11,63 @@ interface RestaurantPageProps {
 
 const RestaurantPage = async ({ params }: RestaurantPageProps) => {
   const { slug } = await params;
-  const restaurant = await db.restaurant.findUnique({ where: { slug } });
+
+  const restaurant = await db.restaurant.findUnique({
+    where: { slug },
+  });
+
   if (!restaurant) {
     return notFound();
   }
+
   return (
-    <div className="flex h-screen flex-col items-center justify-center bg-red-800 px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-red-800 px-4 py-8">
       <div className="flex flex-col items-center gap-2">
         <Image
-          src={restaurant?.avatarImageUrl}
-          alt={restaurant?.name}
+          src={restaurant.avatarImageUrl}
+          alt={restaurant.name}
           width={200}
           height={200}
         />
+
         <h2 className="font-semibold text-white">{restaurant.name}</h2>
       </div>
-      <div className="space-y-2 pb-10 pt-2 text-center">
-        <h3 className="text-2xl font-semibold text-white">Seja bem vindo!</h3>
-        <p className="text-white">
-          Escolha como prefere aproveitar a sua refeição.
-        </p>
+
+      <div className="space-y-2 pb-10 pt-4 text-center">
+        <h3 className="text-2xl font-semibold text-white">Seja bem-vindo!</h3>
+
+        <p className="text-white">Como deseja receber seu pedido?</p>
       </div>
-      <div className="grid grid-cols-2 gap-4 pb-14">
+
+      <div
+        className={`grid w-full max-w-md gap-4 pb-14 ${
+          restaurant.deliveryEnabled ? "grid-cols-2" : "grid-cols-1"
+        }`}
+      >
+        {restaurant.deliveryEnabled && (
+          <ConsumptionMethodOption
+            buttonText="Entrega em casa"
+            imageAlt="Receba seu pedido no seu endereço"
+            imageUrl="dine_in.svg"
+            option="DELIVERY"
+            slug={slug}
+          />
+        )}
+
         <ConsumptionMethodOption
-          buttonText="Comer em casa"
-          imageAlt="Para receber o almoço em casa"
-          imageUrl="dine_in.svg"
-          option="DINE_IN"
-          slug={slug}
-        />
-        <ConsumptionMethodOption
-          buttonText="Retire na loja"
-          imageAlt="Para fazer a retirada no estabelecimento"
+          buttonText="Retirada na loja"
+          imageAlt="Retire seu pedido no restaurante"
           imageUrl="take_away.svg"
           option="TAKEAWAY"
           slug={slug}
         />
-        <ConsumptionMethodOption
-          buttonText="Agende seu pedido"
-          imageAlt="Para fazer a retirada no estabelecimento"
-          imageUrl="take_away.svg"
-          option="SCHEDULE_ORDER"
-          slug={slug}
-        />
       </div>
+
+      {!restaurant.deliveryEnabled && (
+        <p className="text-center text-sm text-white/80">
+          No momento, estamos atendendo apenas pedidos para retirada na loja.
+        </p>
+      )}
     </div>
   );
 };

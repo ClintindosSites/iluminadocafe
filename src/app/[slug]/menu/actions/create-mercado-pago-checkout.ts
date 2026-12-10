@@ -6,24 +6,50 @@ import { db } from "@/lib/prisma";
 
 interface CreateCheckoutInput {
   orderId: number;
+  orderAccessToken: string;
   slug: string;
 }
 
 export async function createMercadoPagoCheckout({
   orderId,
+  orderAccessToken,
   slug,
 }: CreateCheckoutInput) {
   const accessToken = process.env.MP_ACCESS_TOKEN;
+
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
 
   if (!accessToken || !appUrl) {
     throw new Error("Mercado Pago não configurado.");
   }
 
-  const order = await db.order.findUnique({
-    where: { id: orderId },
+  if (
+    !Number.isSafeInteger(orderId) ||
+    orderId <= 0 ||
+    typeof orderAccessToken !== "string" ||
+    !orderAccessToken
+  ) {
+    throw new Error("Pedido inválido.");
+  }
+
+  const order = await db.order.findFirst({
+    where: {
+      id: orderId,
+
+      accessToken: orderAccessToken,
+
+      restaurant: {
+        slug,
+      },
+    },
+
     include: {
-      restaurant: { select: { slug: true } },
+      restaurant: {
+        select: {
+          slug: true,
+        },
+      },
+
       orderProducts: {
         include: {
           product: {
@@ -38,7 +64,7 @@ export async function createMercadoPagoCheckout({
     },
   });
 
-  if (!order || order.restaurant.slug !== slug) {
+  if (!order) {
     throw new Error("Pedido não encontrado.");
   }
 
@@ -54,36 +80,102 @@ export async function createMercadoPagoCheckout({
   }
 
   const totalInCents = Math.round(order.total * 100);
+
   const itemsTotalInCents = order.orderProducts.reduce(
     (sum, item) => sum + Math.round(item.price * 100) * item.quantity,
     0,
   );
 
-  if (totalInCents !== itemsTotalInCents || totalInCents <= 0) {
+  const deliveryFeeInCents = Math.round(order.deliveryFee * 100);
+
+  if (!Number.isSafeInteger(deliveryFeeInCents) || deliveryFeeInCents < 0) {
+    throw new Error("Taxa de entrega inválida.");
+  }
+
+  if (order.consumptionMethod !== "DELIVERY" && deliveryFeeInCents !== 0) {
+    throw new Error("Taxa de entrega incompatível com o pedido.");
+  }
+
+  const expectedTotalInCents = itemsTotalInCents + deliveryFeeInCents;
+
+  if (
+    totalInCents !== expectedTotalInCents ||
+    totalInCents <= 0 ||
+    !Number.isSafeInteger(totalInCents)
+  ) {
     throw new Error("O total do pedido não confere.");
   }
 
-  const client = new MercadoPagoConfig({ accessToken });
+  const client = new MercadoPagoConfig({
+    accessToken,
+  });
+
   const preference = new Preference(client);
+
+  // Reutiliza o checkout existente.
+
+  if (order.mercadoPagoPreferenceId) {
+    const existing = await preference.get({
+      preferenceId: order.mercadoPagoPreferenceId,
+    });
+
+    if (existing.init_point) {
+      return {
+        checkoutUrl: existing.init_point,
+        preferenceId: order.mercadoPagoPreferenceId,
+      };
+    }
+
+    throw new Error("Não foi possível recuperar o checkout existente.");
+  }
+
+  const items = order.orderProducts.map((item) => ({
+    id: item.product.id,
+
+    title: item.product.name,
+
+    quantity: item.quantity,
+
+    currency_id: "BRL",
+
+    unit_price: Math.round(item.price * 100) / 100,
+  }));
+
+  if (order.consumptionMethod === "DELIVERY" && deliveryFeeInCents > 0) {
+    items.push({
+      id: `delivery-${order.id}`,
+
+      title: "Taxa de entrega",
+
+      quantity: 1,
+
+      currency_id: "BRL",
+
+      unit_price: deliveryFeeInCents / 100,
+    });
+  }
+
+  // Retorno ao histórico do restaurante.
+  // O pedido já estará salvo no navegador.
+
+  const ordersUrl = `${appUrl}/${encodeURIComponent(order.restaurant.slug)}/orders`;
 
   const result = await preference.create({
     body: {
-      items: order.orderProducts.map((item) => ({
-        id: item.product.id,
-        title: item.product.name,
-        quantity: item.quantity,
-        currency_id: "BRL",
-        unit_price: item.price,
-      })),
+      items,
 
       external_reference: String(order.id),
 
       back_urls: {
-        success: `${appUrl}/${slug}/orders?payment=success`,
-        failure: `${appUrl}/${slug}/orders?payment=failure`,
-        pending: `${appUrl}/${slug}/orders?payment=pending`,
+        success: ordersUrl,
+
+        failure: ordersUrl,
+
+        pending: ordersUrl,
       },
+
       auto_return: "approved",
+
       notification_url: `${appUrl}/api/webhooks/mercado-pago`,
     },
   });
@@ -93,7 +185,10 @@ export async function createMercadoPagoCheckout({
   }
 
   await db.order.update({
-    where: { id: order.id },
+    where: {
+      id: order.id,
+    },
+
     data: {
       mercadoPagoPreferenceId: result.id,
     },
