@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useNewOrderAlert } from "@/components/admin/NewOrderAlert";
 import WhatsappNotifications, {
   type WhatsappNotification,
 } from "@/components/admin/WhatsappNotifications";
@@ -203,6 +204,7 @@ function getWhatsAppLink(order: Order) {
 }
 
 export default function PedidosPage() {
+  const { pendingCount, refreshPendingOrders } = useNewOrderAlert();
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
@@ -247,15 +249,16 @@ export default function PedidosPage() {
   useEffect(() => {
     const versionRef = requestVersion;
 
-    loadOrders();
+    void loadOrders();
 
     const interval = setInterval(loadOrders, 15000);
 
     return () => {
       clearInterval(interval);
+
       versionRef.current++;
     };
-  }, [loadOrders]);
+  }, [loadOrders, pendingCount]);
 
   async function updateStatus(
     orderId: number,
@@ -287,7 +290,7 @@ export default function PedidosPage() {
         throw new Error(data.error || "Erro ao atualizar pedido.");
       }
 
-      await loadOrders();
+      await Promise.all([loadOrders(), refreshPendingOrders()]);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Erro inesperado.");
     } finally {
@@ -478,7 +481,7 @@ export default function PedidosPage() {
           </p>
 
           <p className="mt-2 text-xs text-green-700">
-            ● Atualização automática a cada 15 segundos
+            ● Monitoramento de novos pedidos a cada 5 segundos
           </p>
         </div>
 

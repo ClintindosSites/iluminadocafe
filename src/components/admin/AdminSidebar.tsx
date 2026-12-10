@@ -16,6 +16,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { useNewOrderAlert } from "@/components/admin/NewOrderAlert";
+
 const menuItems = [
   {
     label: "Dashboard",
@@ -51,7 +53,10 @@ const menuItems = [
 
 export default function AdminSidebar() {
   const pathname = usePathname();
+
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  const { pendingCount } = useNewOrderAlert();
 
   return (
     <aside className="w-full min-w-0 shrink-0 border-b border-gray-200 bg-white lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
@@ -121,6 +126,15 @@ export default function AdminSidebar() {
                 <Icon size={19} strokeWidth={1.9} className="shrink-0" />
 
                 <span className="min-w-0 flex-1">{item.label}</span>
+
+                {item.href === "/admin/pedidos" && pendingCount > 0 && (
+                  <span
+                    aria-label={`${pendingCount} novos pedidos`}
+                    className="flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-600 px-2 py-1 text-xs font-bold text-white"
+                  >
+                    {pendingCount > 99 ? "99+" : pendingCount}
+                  </span>
+                )}
 
                 {isActive && <ChevronRight size={16} className="shrink-0" />}
               </Link>
